@@ -26,6 +26,23 @@ export class AllProvidersFailedError extends Error {
   }
 }
 
+/**
+ * A request with no user turn goes out as an empty message and the model
+ * answers something unrelated, slowly, with no error. Refuse it up front.
+ * `prompt` and `input` are the usual wrong guesses, so name them.
+ */
+export function assertPrompt(req) {
+  const hasUser = typeof req?.user === 'string' && req.user.trim() !== '';
+  const hasMessages = Array.isArray(req?.messages) && req.messages.some((m) => String(m?.content ?? '').trim() !== '');
+  if (hasUser || hasMessages) return;
+  const alias = ['prompt', 'input'].find((k) => req && k in req);
+  throw new TypeError(
+    alias
+      ? `ai-providers: "${alias}" is not a request field; pass the text as "user" (or "messages")`
+      : 'ai-providers: empty prompt; pass a non-empty "user" or "messages"',
+  );
+}
+
 export class AiRouter {
   /**
    * @param {object} opts
@@ -147,6 +164,7 @@ export class AiRouter {
    * @param {import('../index.js').TextRequest} req
    */
   async generateText(req) {
+    assertPrompt(req);
     const { provider, value, attempts } = await this.run(async (p) => {
       const out = await p.generate(req);
       if (!out.text?.trim()) throw new ProviderError(p.name, 'empty answer', { kind: 'output' });
@@ -166,6 +184,7 @@ export class AiRouter {
    * @param {import('../index.js').StreamRequest} req
    */
   async streamText(req) {
+    assertPrompt(req);
     let emitted = false;
     const send = (t) => {
       if (!t) return;
@@ -196,6 +215,7 @@ export class AiRouter {
    * @param {import('../index.js').ObjectRequest} req
    */
   async generateObject(req) {
+    assertPrompt(req);
     const { provider, value, attempts } = await this.run((p) => generateObjectOn(p, req), req);
     return { ...value, provider, attempts };
   }
